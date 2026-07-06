@@ -89,10 +89,11 @@ func WithConfigDir(path string) Option {
 }
 
 // Load reads the configuration from filePath and decodes it into *T.
-// .pklbin files are evaluated with a plain evaluator; .pkl files use the
-// schema FS provided via WithSchema or WithSchemaDir; .json/.yaml are decoded
-// directly. If the path has no recognised extension, extensions are tried in
-// preference order: .pklbin → .pkl → .json → .yaml → .yml.
+// .pklbin files are pre-rendered pkl-binary and decoded directly with
+// pkl.Unmarshal (no evaluator, no pkl runtime); .pkl files use the schema FS
+// provided via WithSchema or WithSchemaDir; .json/.yaml are decoded directly.
+// If the path has no recognised extension, extensions are tried in preference
+// order: .pklbin → .pkl → .json → .yaml → .yml.
 func Load[T any](ctx context.Context, filePath string, opts ...Option) (*T, error) {
 	var o options
 	for _, fn := range opts {
@@ -317,20 +318,20 @@ func embeddedRunner(configFS fs.FS, opts []Option) func(context.Context, string)
 	}
 }
 
-// loadPklBin evaluates a pre-compiled .pklbin file using a plain evaluator.
-// No project dependencies or embedded schema FS are needed because pklbin
-// files are fully resolved at build time.
-func loadPklBin[T any](ctx context.Context, filePath string) (T, error) {
-	var zero T
-	evaluator, err := pkl.NewEvaluator(ctx, pkl.PreconfiguredOptions)
-	if err != nil {
-		return zero, fmt.Errorf("config: create pkl evaluator for pklbin: %w", err)
-	}
-	defer evaluator.Close()
-
+// loadPklBin decodes a pre-rendered .pklbin file into T. A .pklbin file is the
+// msgpack-encoded output of `pkl eval -f pkl-binary` (equivalently
+// evaluator.EvaluateExpressionRaw(src, "module")) — it is a serialized value,
+// not an evaluable module, so it is decoded directly with pkl.Unmarshal. No
+// evaluator is spawned and the pkl runtime is not required at load time, which
+// is the whole point of shipping a pre-compiled binary artifact.
+func loadPklBin[T any](_ context.Context, filePath string) (T, error) {
 	var cfg T
-	if err := evaluator.EvaluateModule(ctx, pkl.FileSource(filePath), &cfg); err != nil {
-		return zero, fmt.Errorf("config: evaluate pklbin %s: %w", filePath, err)
+	data, err := os.ReadFile(filePath)
+	if err != nil {
+		return cfg, fmt.Errorf("config: read pklbin %s: %w", filePath, err)
+	}
+	if err := pkl.Unmarshal(data, &cfg); err != nil {
+		return cfg, fmt.Errorf("config: decode pklbin %s: %w", filePath, err)
 	}
 	return cfg, nil
 }

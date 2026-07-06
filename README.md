@@ -29,15 +29,15 @@ cfg, err := pklloader.Load[Config](ctx, "config.yaml")
 
 ### Pre-compiled Pkl (.pklbin)
 
-`.pklbin` files are pre-compiled Pkl modules with all dependencies resolved at build time. They load with a plain evaluator -- no schema FS, no project structure, no options needed.
+`.pklbin` files are pre-rendered Pkl output with all dependencies resolved at build time. They decode directly with `pkl.Unmarshal` -- no evaluator, no schema FS, no project structure, and **no `pkl` runtime required at load time**. This makes them ideal for shipping a single self-contained artifact in a minimal image.
 
-**Generate a .pklbin:**
+**Generate a .pklbin** (requires pkl 0.31+ for the `pkl-binary` output format):
 
 ```bash
-pkl eval -f binary -o app.pklbin app.pkl
+pkl eval -f pkl-binary -o app.pklbin app.pkl
 ```
 
-This resolves all `amends`, `import`, and `package://` references at build time and produces a self-contained binary.
+This resolves all `amends`, `import`, and `package://` references at build time and produces a self-contained binary. The bytes are identical to `evaluator.EvaluateExpressionRaw(src, "module")`.
 
 **Load it:**
 

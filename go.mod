@@ -1,6 +1,6 @@
 module github.com/bmurray/pkl-loader
 
-go 1.26
+go 1.25.1
 
 require (
 	github.com/apple/pkl-go v0.13.2

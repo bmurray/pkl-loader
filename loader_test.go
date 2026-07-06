@@ -86,6 +86,86 @@ func TestLoadYAML(t *testing.T) {
 	}
 }
 
+// TestLoadPklBin renders a schema-backed config to pkl-binary bytes (exactly
+// what `pkl eval -f pkl-binary` produces) and loads it back through the
+// .pklbin path, which must decode with pkl.Unmarshal — no evaluator, no
+// schema FS. This is the pre-compiled, ship-a-single-artifact use case.
+func TestLoadPklBin(t *testing.T) {
+	ctx := context.Background()
+
+	pklData := `amends "@schema/Config.pkl"
+
+appName = "bin-app"
+
+database {
+  host = "db.example.com"
+  port = 5432
+  name = "bindb"
+}
+
+features {
+  enableCache = true
+  maxRetries = 3
+}
+
+sub {
+  region = "eu-west-1"
+  enabled = true
+}
+
+nested {
+  label = "binary"
+  priority = 2
+}
+`
+	configFS := fstest.MapFS{
+		"basic.pkl": &fstest.MapFile{Data: []byte(pklData)},
+	}
+
+	// Render to pkl-binary bytes using the same embedded evaluator the .pkl
+	// tests use, then persist as a .pklbin artifact.
+	run := embeddedRunner(configFS, []Option{WithSchema(config.FS)})
+	evaluator, source, cleanup, err := run(ctx, "basic.pkl")
+	if err != nil {
+		t.Fatalf("embeddedRunner: %v", err)
+	}
+	data, err := evaluator.EvaluateExpressionRaw(ctx, source, "module")
+	cleanup()
+	if err != nil {
+		t.Fatalf("render pkl-binary: %v", err)
+	}
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "app.pklbin")
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Load via the .pklbin path — decodes with pkl.Unmarshal, no pkl runtime.
+	cfg, err := Load[gen.AppConfig](ctx, path)
+	if err != nil {
+		t.Fatalf("Load .pklbin returned error: %v", err)
+	}
+	if cfg.AppName != "bin-app" {
+		t.Errorf("AppName = %q, want %q", cfg.AppName, "bin-app")
+	}
+	if cfg.Database.Host != "db.example.com" {
+		t.Errorf("Database.Host = %q, want %q", cfg.Database.Host, "db.example.com")
+	}
+	if cfg.Database.Port != 5432 {
+		t.Errorf("Database.Port = %d, want %d", cfg.Database.Port, 5432)
+	}
+	if cfg.Features.EnableCache != true {
+		t.Errorf("Features.EnableCache = %v, want true", cfg.Features.EnableCache)
+	}
+	if cfg.Sub.Region != "eu-west-1" {
+		t.Errorf("Sub.Region = %q, want %q", cfg.Sub.Region, "eu-west-1")
+	}
+	if cfg.Nested.Label != "binary" {
+		t.Errorf("Nested.Label = %q, want %q", cfg.Nested.Label, "binary")
+	}
+}
+
 func TestLoadExtensionFallback(t *testing.T) {
 	// Write a temporary JSON file so the fallback resolver finds it
 	// without a competing .pkl file in the same directory.
