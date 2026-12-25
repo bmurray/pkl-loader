@@ -154,6 +154,17 @@ func evaluate[T any](ctx context.Context, evaluator pkl.Evaluator, source *pkl.M
 	return ret, err
 }
 
+// fileURL returns the file: URL for an absolute OS path. File URLs need
+// forward slashes and a leading "/" before a Windows drive letter
+// (file:///C:/...), or Pkl reads "C:" as an authority.
+func fileURL(abs string) *url.URL {
+	p := filepath.ToSlash(abs)
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	return &url.URL{Scheme: "file", Path: p}
+}
+
 // PklLoader returns a loader that resolves package dependencies using the
 // PklProject found in projectDir. Useful in dev when the config/ directory is
 // present on disk and you want schema changes to be reflected without recompiling.
@@ -167,19 +178,20 @@ func PklLoader[T any](projectDir string) func(context.Context, string) (T, error
 		if err != nil {
 			return zero, fmt.Errorf("config: resolve project dir: %w", err)
 		}
-		// File URLs need forward slashes and a leading "/" before a Windows
-		// drive letter (file:///C:/...), or Pkl reads "C:" as an authority.
-		projectPath := filepath.ToSlash(abs)
-		if !strings.HasPrefix(projectPath, "/") {
-			projectPath = "/" + projectPath
-		}
-		projectURL := &url.URL{Scheme: "file", Path: projectPath + "/"}
+		projectURL := fileURL(abs)
+		projectURL.Path += "/"
 		evaluator, err := pkl.NewProjectEvaluator(ctx, projectURL, pkl.PreconfiguredOptions)
 		if err != nil {
 			return zero, fmt.Errorf("config: create pkl evaluator: %w", err)
 		}
 		defer evaluator.Close()
-		return load(ctx, evaluator, pkl.FileSource(filePath))
+		// Not pkl.FileSource: it treats paths with the slash-only "path"
+		// package, which breaks Windows paths such as C:\dir\app.pkl.
+		absFile, err := filepath.Abs(filePath)
+		if err != nil {
+			return zero, fmt.Errorf("config: resolve %s: %w", filePath, err)
+		}
+		return load(ctx, evaluator, &pkl.ModuleSource{Uri: fileURL(absFile)})
 	}
 }
 
