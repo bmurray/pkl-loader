@@ -12,7 +12,7 @@ evaluatorSettings {
       executable = "go"
       arguments {
         "run"
-        "./tests/cmd/pkl-reader"
+        "github.com/bmurray/pkl-loader/tests/cmd/pkl-reader"
       }
     }
   }

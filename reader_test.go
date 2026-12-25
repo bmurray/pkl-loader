@@ -7,11 +7,24 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 
 	"github.com/bmurray/pkl-loader/tests/gen/directnest"
 )
 
+// skipOnWindows skips the external reader tests on Windows.
+// tests/external/PklProject.deps.json points the @schema dependency's
+// "path" at the reader scheme ("testschema:/"). Pkl reads that field as a
+// filesystem path, which works on Unix but is illegal on Windows.
+func skipOnWindows(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip(`deps.json path "testschema:/" is not a valid Windows path`)
+	}
+}
+
 func TestExternalReader(t *testing.T) {
+	skipOnWindows(t)
 	_, f, _, _ := runtime.Caller(0)
 	moduleRoot := filepath.Dir(f)
 	projectDir := filepath.Join(moduleRoot, "tests", "external")
@@ -44,12 +57,17 @@ func TestExternalReader(t *testing.T) {
 }
 
 func TestExternalReaderPklEval(t *testing.T) {
+	skipOnWindows(t)
 	_, f, _, _ := runtime.Caller(0)
 	moduleRoot := filepath.Dir(f)
 	projectDir := filepath.Join(moduleRoot, "tests", "external")
 	configFile := filepath.Join(projectDir, "basic.pkl")
 
-	cmd := exec.Command("pkl", "eval", "--project-dir", projectDir, "-f", "json", configFile)
+	// pkl waits forever if the external reader fails to start, so bound it.
+	// The limit allows for `go run` compiling the reader.
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "pkl", "eval", "--project-dir", projectDir, "-f", "json", configFile)
 	cmd.Dir = moduleRoot
 	out, err := cmd.CombinedOutput()
 	if err != nil {
