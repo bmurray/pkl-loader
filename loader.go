@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -166,7 +167,13 @@ func PklLoader[T any](projectDir string) func(context.Context, string) (T, error
 		if err != nil {
 			return zero, fmt.Errorf("config: resolve project dir: %w", err)
 		}
-		projectURL := &url.URL{Scheme: "file", Path: abs + "/"}
+		// File URLs need forward slashes and a leading "/" before a Windows
+		// drive letter (file:///C:/...), or Pkl reads "C:" as an authority.
+		projectPath := filepath.ToSlash(abs)
+		if !strings.HasPrefix(projectPath, "/") {
+			projectPath = "/" + projectPath
+		}
+		projectURL := &url.URL{Scheme: "file", Path: projectPath + "/"}
 		evaluator, err := pkl.NewProjectEvaluator(ctx, projectURL, pkl.PreconfiguredOptions)
 		if err != nil {
 			return zero, fmt.Errorf("config: create pkl evaluator: %w", err)
@@ -254,7 +261,8 @@ func embeddedRunner(configFS fs.FS, opts []Option) func(context.Context, string)
 
 		entryURI := &url.URL{
 			Scheme: "embed",
-			Path:   filepath.Join("/", "config", filepath.Base(filepath.ToSlash(filePath))),
+			// URL paths always use "/": filepath.Join would emit backslashes on Windows.
+			Path: path.Join("/config", path.Base(filepath.ToSlash(filePath))),
 		}
 
 		rootDepsJSON, err := buildRootDepsJSONMulti(o.deps)
